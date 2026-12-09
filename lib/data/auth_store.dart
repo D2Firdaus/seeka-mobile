@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/constants.dart';
 import 'models.dart';
 import 'prefs.dart';
+import 'remote/api_client.dart';
+import 'remote/api_config.dart';
 
 /// Menangani akun (tabel `users`): registrasi, login, logout, ganti kata sandi,
 /// dan sesi. Hapus akun = soft delete; laporan tetap bisa resolusi nama pelapor.
@@ -23,38 +27,45 @@ class AuthStore extends ChangeNotifier {
   String namaUser(int id) =>
       _users.where((u) => u.id == id).firstOrNull?.name ?? 'Pengguna';
 
-  /// Hydrate dari SharedPreferences; seed admin bila belum ada data.
+  /// Hydrate dari API (jika `USE_REMOTE_DB=true`) atau SharedPreferences.
   Future<void> init() async {
-    final rows = Prefs.readList(kKeyUsers);
-    if (rows == null) {
-      final now = DateTime.now();
+    if (ApiConfig.useRemoteDb) {
+      final rows = await ApiClient.instance.get('/users') as List<dynamic>;
       _users
         ..clear()
-        ..addAll([
-          User(
-            id: 1,
-            name: 'Admin',
-            email: _adminEmail,
-            password: '',
-            role: Role.admin,
-            createdAt: now,
-            updatedAt: now,
-          ),
-          User(
-            id: kDemoUserId,
-            name: 'Demo',
-            email: '',
-            password: '',
-            createdAt: now,
-            updatedAt: now,
-            deletedAt: now,
-          ),
-        ]);
-      await _saveUsers();
+        ..addAll(rows.map((e) => User.fromJson(Map<String, dynamic>.from(e as Map))));
     } else {
-      _users
-        ..clear()
-        ..addAll(rows.map(User.fromJson));
+      final rows = Prefs.readList(kKeyUsers);
+      if (rows == null) {
+        final now = DateTime.now();
+        _users
+          ..clear()
+          ..addAll([
+            User(
+              id: 1,
+              name: 'Admin',
+              email: _adminEmail,
+              password: '',
+              role: Role.admin,
+              createdAt: now,
+              updatedAt: now,
+            ),
+            User(
+              id: kDemoUserId,
+              name: 'Demo',
+              email: '',
+              password: '',
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: now,
+            ),
+          ]);
+        await _saveUsers();
+      } else {
+        _users
+          ..clear()
+          ..addAll(rows.map(User.fromJson));
+      }
     }
 
     final session = Prefs.readString(kKeySessionUserId);
@@ -102,14 +113,51 @@ class AuthStore extends ChangeNotifier {
       return 'Email sudah terdaftar. Gunakan email lain.';
     }
     final maxId = _users.fold<int>(0, (m, u) => u.id > m ? u.id : m);
-    _users.add(User(id: maxId + 1, name: nama.trim(), email: e, password: password));
-    _saveUsers();
+    final created = User(id: maxId + 1, name: nama.trim(), email: e, password: password);
+    _users.add(created);
+    if (ApiConfig.useRemoteDb) {
+      unawaited(
+        ApiClient.instance.post('/auth/register', body: {
+          'name': created.name,
+          'email': created.email,
+          'password': password,
+        }).then((res) {
+          final remote = User.fromJson(Map<String, dynamic>.from(res as Map));
+          final idx = _users.indexWhere((u) => u.email == remote.email && u.aktif);
+          if (idx != -1) _users[idx] = remote;
+        }),
+      );
+    } else {
+      _saveUsers();
+    }
     notifyListeners();
     return null;
   }
 
-  String? login({required String email, required String password}) {
+  Future<String?> login({required String email, required String password}) async {
     final e = email.trim().toLowerCase();
+    if (ApiConfig.useRemoteDb) {
+      try {
+        final res = await ApiClient.instance.post('/auth/login', body: {
+          'email': e,
+          'password': password,
+        });
+        final user = User.fromJson(Map<String, dynamic>.from(res as Map));
+        final idx = _users.indexWhere((u) => u.id == user.id);
+        if (idx == -1) {
+          _users.add(user);
+        } else {
+          _users[idx] = user;
+        }
+        currentUser = user;
+        await _saveSession();
+        notifyListeners();
+        return null;
+      } on ApiException catch (err) {
+        return err.message;
+      }
+    }
+
     final user = _users.where((u) => u.email == e && u.aktif).firstOrNull;
     if (user == null) return 'Email belum terdaftar. Daftar dulu yuk.';
     if (user.password.isNotEmpty && user.password != password) {
@@ -137,8 +185,18 @@ class AuthStore extends ChangeNotifier {
       return 'Kata sandi saat ini salah.';
     }
     if (newPassword.length < 8) return 'Kata sandi baru minimal 8 karakter.';
-    user.password = newPassword;
-    _saveUsers();
+    if (ApiConfig.useRemoteDb) {
+      unawaited(
+        ApiClient.instance.post('/auth/change-password', body: {
+          'user_id': user.id,
+          'current_password': currentPassword,
+          'new_password': newPassword,
+        }),
+      );
+    } else {
+      user.password = newPassword;
+      _saveUsers();
+    }
     notifyListeners();
     return null;
   }
@@ -163,7 +221,11 @@ class AuthStore extends ChangeNotifier {
       updatedAt: DateTime.now(),
       deletedAt: DateTime.now(),
     );
-    _saveUsers();
+    if (ApiConfig.useRemoteDb) {
+      unawaited(ApiClient.instance.delete('/users/$id'));
+    } else {
+      _saveUsers();
+    }
     notifyListeners();
     return null;
   }

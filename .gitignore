@@ -47,5 +47,13 @@ app.*.map.json
 /android/app/release
 /android/build/
 
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Node.js
+node_modules/
+
 # Widget Preview related
 .widget_preview/

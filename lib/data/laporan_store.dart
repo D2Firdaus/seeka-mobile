@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/constants.dart';
 import '../core/utils/foto_store.dart';
 import 'models.dart';
 import 'prefs.dart';
+import 'remote/api_client.dart';
+import 'remote/api_config.dart';
 
 /// Menangani data laporan (tabel `items` + `item_images`): CRUD, status,
 /// foto, dan query/filter.
@@ -15,17 +19,29 @@ class LaporanStore extends ChangeNotifier {
   final List<Item> items = [];
   final List<ItemImage> images = [];
 
-  /// Hydrate dari SharedPreferences; seed demo bila belum ada data.
+  /// Hydrate dari API (jika `USE_REMOTE_DB=true`) atau SharedPreferences.
   Future<void> init() async {
-    final rows = Prefs.readList(kKeyItems);
-    items
-      ..clear()
-      ..addAll(rows == null ? _seed() : rows.map(Item.fromJson));
+    if (ApiConfig.useRemoteDb) {
+      final res = await ApiClient.instance.get('/items') as Map<String, dynamic>;
+      final itemRows = res['items'] as List<dynamic>? ?? const [];
+      final imgRows = res['images'] as List<dynamic>? ?? const [];
+      items
+        ..clear()
+        ..addAll(itemRows.map((e) => Item.fromJson(Map<String, dynamic>.from(e as Map))));
+      images
+        ..clear()
+        ..addAll(imgRows.map((e) => ItemImage.fromJson(Map<String, dynamic>.from(e as Map))));
+    } else {
+      final rows = Prefs.readList(kKeyItems);
+      items
+        ..clear()
+        ..addAll(rows == null ? _seed() : rows.map(Item.fromJson));
 
-    final imgRows = Prefs.readList(kKeyItemImages);
-    images
-      ..clear()
-      ..addAll(imgRows?.map(ItemImage.fromJson) ?? const []);
+      final imgRows = Prefs.readList(kKeyItemImages);
+      images
+        ..clear()
+        ..addAll(imgRows?.map(ItemImage.fromJson) ?? const []);
+    }
     notifyListeners();
   }
 
@@ -96,7 +112,16 @@ class LaporanStore extends ChangeNotifier {
   void addLaporan(Item l, List<String> fotoPaths) {
     items.insert(0, l);
     _syncFoto(l.id, fotoPaths);
-    _save();
+    if (ApiConfig.useRemoteDb) {
+      unawaited(
+        ApiClient.instance.post('/items', body: {
+          ...l.toJson(),
+          'foto_paths': fotoPaths,
+        }),
+      );
+    } else {
+      _save();
+    }
     notifyListeners();
   }
 
@@ -105,7 +130,16 @@ class LaporanStore extends ChangeNotifier {
     if (i != -1) {
       items[i] = updated.copyWith(updatedAt: DateTime.now());
       _syncFoto(updated.id, fotoPaths);
-      _save();
+      if (ApiConfig.useRemoteDb) {
+        unawaited(
+          ApiClient.instance.put('/items/${updated.id}', body: {
+            ...items[i].toJson(),
+            'foto_paths': fotoPaths,
+          }),
+        );
+      } else {
+        _save();
+      }
       notifyListeners();
     }
   }
@@ -118,7 +152,11 @@ class LaporanStore extends ChangeNotifier {
       final paths = fotoOf(id);
       images.removeWhere((img) => img.itemId == id);
       FotoStore.hapusSemua(paths);
-      _save();
+      if (ApiConfig.useRemoteDb) {
+        unawaited(ApiClient.instance.delete('/items/$id'));
+      } else {
+        _save();
+      }
       notifyListeners();
     }
   }
@@ -127,7 +165,13 @@ class LaporanStore extends ChangeNotifier {
     final i = items.indexWhere((l) => l.id == id);
     if (i != -1) {
       items[i] = items[i].copyWith(status: status, updatedAt: DateTime.now());
-      _save();
+      if (ApiConfig.useRemoteDb) {
+        unawaited(
+          ApiClient.instance.patch('/items/$id/status', body: {'status': status.name}),
+        );
+      } else {
+        _save();
+      }
       notifyListeners();
     }
   }
