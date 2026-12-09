@@ -1,4 +1,4 @@
-package com.example.seeka
+package com.seeka.app
 
 import io.flutter.embedding.android.FlutterActivity
 
