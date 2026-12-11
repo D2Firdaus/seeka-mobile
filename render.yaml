@@ -1,0 +1,26 @@
+# Render Blueprint untuk backend REST API SEEKA
+# Dokumentasi: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: seeka-api
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: DB_HOST
+        sync: false
+      - key: DB_PORT
+        value: "4000"
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        value: seeka
+      - key: DB_SSL
+        value: "true"
+      - key: GOOGLE_SERVER_CLIENT_ID
+        sync: false

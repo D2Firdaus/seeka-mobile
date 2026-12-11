@@ -6,10 +6,14 @@ import { itemsRouter } from './routes/items.js';
 import { categoriesRouter, locationsRouter } from './routes/referensi.js';
 
 const app = express();
-const port = Number(process.env.API_PORT || 3000);
+const port = Number(process.env.PORT || process.env.API_PORT || 3000);
 
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
+
+app.get('/', (_req, res) => {
+  res.json({ ok: true, service: 'seeka-api' });
+});
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -30,6 +34,6 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ message: err.message || 'Internal server error' });
 });
 
-app.listen(port, () => {
-  console.log(`SEEKA API berjalan di http://localhost:${port}/api`);
+app.listen(port, '0.0.0.0', () => {
+  console.log(`SEEKA API berjalan di port ${port} (/api)`);
 });
