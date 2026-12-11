@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../core/constants.dart';
+import '../services/auth_service.dart';
 import 'models.dart';
 import 'prefs.dart';
 import 'remote/api_client.dart';
@@ -169,9 +170,56 @@ class AuthStore extends ChangeNotifier {
     return null;
   }
 
+  Future<String?> loginWithGoogle() async {
+    try {
+      final account = await AuthService.instance.signInWithGoogle();
+      if (account == null) return null;
+
+      final email = account.email.trim().toLowerCase();
+      final displayName = (account.displayName ?? '').trim();
+      final name = displayName.isEmpty ? email.split('@').first : displayName;
+
+      if (ApiConfig.useRemoteDb) {
+        final res = await ApiClient.instance.post('/auth/google', body: {
+          'id_token': account.authentication.idToken,
+          'email': email,
+          'name': name,
+        });
+        final user = User.fromJson(Map<String, dynamic>.from(res as Map));
+        final idx = _users.indexWhere((u) => u.id == user.id);
+        if (idx == -1) {
+          _users.add(user);
+        } else {
+          _users[idx] = user;
+        }
+        currentUser = user;
+        await _saveSession();
+        notifyListeners();
+        return null;
+      }
+
+      var user = _users.where((u) => u.email == email && u.aktif).firstOrNull;
+      if (user == null) {
+        final maxId = _users.fold<int>(0, (m, u) => u.id > m ? u.id : m);
+        user = User(id: maxId + 1, name: name, email: email, password: '');
+        _users.add(user);
+        await _saveUsers();
+      }
+      currentUser = user;
+      await _saveSession();
+      notifyListeners();
+      return null;
+    } on ApiException catch (err) {
+      return err.message;
+    } catch (e) {
+      return 'Gagal masuk dengan Google: $e';
+    }
+  }
+
   void logout() {
     currentUser = null;
     _saveSession();
+    unawaited(AuthService.instance.signOut().catchError((_) {}));
     notifyListeners();
   }
 

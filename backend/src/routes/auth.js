@@ -74,6 +74,55 @@ authRouter.post('/auth/login', async (req, res, next) => {
   }
 });
 
+authRouter.post('/auth/google', async (req, res, next) => {
+  try {
+    const idToken = String(req.body?.id_token ?? '').trim();
+    let email = String(req.body?.email ?? '').trim().toLowerCase();
+    let name = String(req.body?.name ?? '').trim();
+
+    if (idToken) {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      );
+      if (!verifyRes.ok) {
+        return res.status(401).json({ message: 'Token Google tidak valid.' });
+      }
+      const payload = await verifyRes.json();
+      const expectedAud = process.env.GOOGLE_SERVER_CLIENT_ID;
+      if (expectedAud && payload.aud !== expectedAud) {
+        return res.status(401).json({ message: 'Client ID Google tidak cocok.' });
+      }
+      email = String(payload.email ?? email).trim().toLowerCase();
+      name = String(payload.name ?? name).trim();
+    }
+
+    if (!email) {
+      return res.status(400).json({ message: 'Email Google tidak ditemukan.' });
+    }
+    if (!name) name = email.split('@')[0];
+
+    const [existing] = await pool.query(
+      'SELECT id, name, email, role, created_at, updated_at, deleted_at FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1',
+      [email],
+    );
+    if (existing.length > 0) {
+      return res.json(existing[0]);
+    }
+
+    const [result] = await pool.query(
+      'INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)',
+      [name, email, '', 'user'],
+    );
+    const [rows] = await pool.query(
+      'SELECT id, name, email, role, created_at, updated_at, deleted_at FROM users WHERE id = ?',
+      [result.insertId],
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
 authRouter.post('/auth/change-password', async (req, res, next) => {
   try {
     const userId = Number(req.body?.user_id ?? 0);

@@ -17,6 +17,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passCtrl = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   bool _obscure = true;
+  bool _googleLoading = false;
 
   @override
   void dispose() {
@@ -32,6 +33,19 @@ class _LoginScreenState extends State<LoginScreen> {
       password: _passCtrl.text,
     );
     if (!mounted) return;
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: Colors.red.shade700),
+      );
+    }
+  }
+
+  Future<void> _loginWithGoogle() async {
+    if (_googleLoading) return;
+    setState(() => _googleLoading = true);
+    final err = await AuthStore.instance.loginWithGoogle();
+    if (!mounted) return;
+    setState(() => _googleLoading = false);
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(err), backgroundColor: Colors.red.shade700),
@@ -152,6 +166,50 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: _submit,
                   icon: const Icon(Icons.arrow_forward, size: 18),
                   label: const Text('Masuk'),
+                ),
+                const SizedBox(height: 12),
+                const Row(
+                  children: [
+                    Expanded(child: Divider()),
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(
+                        'atau',
+                        style: TextStyle(fontSize: 12, color: kTextGray),
+                      ),
+                    ),
+                    Expanded(child: Divider()),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: _googleLoading ? null : _loginWithGoogle,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    foregroundColor: kTextDark,
+                    side: const BorderSide(color: Color(0xFFDADCE0)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: _googleLoading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(
+                          'G',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: kPrimary,
+                          ),
+                        ),
+                  label: Text(
+                    _googleLoading ? 'Menghubungkan...' : 'Masuk dengan Google',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Center(
