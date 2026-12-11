@@ -19,6 +19,6 @@ class ApiConfig {
     defaultValue: 'http://localhost:3000/api',
   );
 
-  /// Batas waktu tunggu request HTTP.
-  static const Duration timeout = Duration(seconds: 15);
+  /// Batas waktu tunggu request HTTP (45 detik untuk mengantisipasi cold start server).
+  static const Duration timeout = Duration(seconds: 45);
 }
